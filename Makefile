@@ -26,7 +26,19 @@ $(BUILDDIR)/%.o: $(SRCDIR)/%.c Makefile
 #Read header dependency after the first compile
 -include $(DEP)
 
+# Headless test ROM runner: CPU core only, no video/audio/input
+RUNNER = $(BUILDDIR)/rom_runner
+RUNNER_OBJ = $(addprefix $(BUILDDIR)/, chip8.o memory.o timer.o logger.o)
+
+$(RUNNER): tests/rom_runner.c $(RUNNER_OBJ) Makefile
+	$(CC) $(CFLAGS) -MMD -MP -o $@ tests/rom_runner.c $(RUNNER_OBJ) $(LDFLAGS)
+
+-include $(RUNNER).d
+
+test-roms: $(RUNNER)
+	tests/run_roms.sh
+
 clean:
 	rm -rf $(BUILDDIR) $(TARGET)
 
-.PHONY: all clean
+.PHONY: all clean test-roms
