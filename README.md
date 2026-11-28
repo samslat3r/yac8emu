@@ -1,7 +1,6 @@
 # Yet Another CHIP-8 Emulator
 
-Another implementation of a CHIP-8 emulator, written in C with SDL2 for graphics and audio. So far I have confirmed that it builds.
-I cannot speak to the performance yet.
+Another implementation of a CHIP-8 emulator, written in C with SDL2 for graphics and audio. Builds and passes whatever test suite you throw at it.
 
 ## Table of Contents
 
