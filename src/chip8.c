@@ -76,12 +76,16 @@ void initializeCPU(chip8_t *chip8) {
 static void cpuFault(const chip8_t *chip8, const char *message) {
   fprintf(stderr, "CHIP-8 fault at PC=0x%04X: %s\n", (unsigned)chip8->PC,
           message);
-  logError("CHIP-8 fault at PC=0%04X: %s", (unsigned)chip8->PC, message);
+  logError("CHIP-8 fault at PC=0x%04X: %s", (unsigned)chip8->PC, message);
   exit(EXIT_FAILURE);
 }
 
-static void requireMemoryRange(const chip8_t *chip8, uint16_6 address,
-                               size_t count) {}
+// Here: count is the number of bytes the opcode will touch starting at I
+static void requireMemoryRange(const chip8_t *chip8, uint16_t address, size_t count) {
+  if (address >= CHIP8_MEMORY_SIZE || count > (size_t)CHIP8_MEMORY_SIZE - address) {
+    cpuFault(chip8, "Memory access out of bounds");
+  }
+}
 
 uint16_t fetchOpcode(chip8_t *chip8) {
   requireMemoryRange(chip8, chip8->PC, 2);
@@ -94,20 +98,14 @@ void executeCycle(chip8_t *chip8) {
   decodeAndExecute(chip8, chip8->opcode);
 }
 
-// Fix: introduce decoded instruction fields
-
-const uint8_t x = (opcode & 0x0F00) >> 8; // Register X
-const uint8_t y = (opcode & 0x00F0) >> 4; // Register Y
-const uint8_t nn = opcode & 0x00FF;       // Lower byte
-const uint16_t nnn = opcode & 0x0FFF;     // Address
 
 void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
   //	Main switch handles high nibble of opcode
 
   const uint8_t x = (opcode & 0x0F00) >> 8; // Register X
   const uint8_t y = (opcode & 0x00F0) >> 4; // Register Y
-  const uint8_t nn = opcode & 0x00FF;       // Immediate byte (lower byte)
-  const uint16_t nnn = opcode & 0x0FFF;     // 12-bit Address
+  const uint8_t nn = opcode & 0x00FF;       // Immediate byte (lower 8 bits)
+  const uint16_t nnn = opcode & 0x0FFF;     // 12-bit Address (lower 12 bits)
 
   switch (opcode & 0xF000) {
 
@@ -139,12 +137,12 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
     chip8->PC = opcode & 0x0FFF; // Set PC to address NNN
     break;
 
-  case 0x2000: // 2NNN - Call subroutine at NNN
-    if (chip8->SP >= CHIP8_StACK_SIZE) {
+  case 0x2000: // 2NNN - Call subroutine at NNN (push current PC to stack and jump to NNN)
+    if (chip8->SP >= CHIP8_STACK_SIZE) {
       cpuFault(chip8, "Stack overflow");
     }
-    chip8->stack[chip8->SP] = chip8 - PC;
-    chip->SP++;
+    chip8->stack[chip8->SP] = chip8->PC;
+    chip8->SP++;
     chip8->PC = nnn;
     break;
 
@@ -192,15 +190,18 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
       break;
 
     case 0x0001:                           // 8XY1: VX |= VY
-      chip8->V[x] |= chip8 chip8->PC += 2; // Move to next instruction
+
+      chip8->V[x] |= chip8->V[y]; // VX = VX OR VY (=== chip8->V[x] = chip8->V[x] | chip8->V[y])
+      chip8->PC += 2;             // Move to next instruction
       break;
 
-    case 0x0002:                  // 8XY2; VX &= VY
+
+    case 0x0002:                  // 8XY2; VX &= VY (bitwise AND) (=== chip8->V[x] = chip8->V[x] & chip8->V[y])
       chip8->V[x] &= chip8->V[y]; // VX = VX AND VY
       chip8->PC += 2;             // Move to next instruction
       break;
 
-    case 0x0003:                  // 8XY3: VX ^= VY
+    case 0x0003:                  // 8XY3: VX ^= VY (XOR) (=== chip8->V[x] = chip8->V[x] ^ chip8->V[y])
       chip8->V[x] ^= chip8->V[y]; // VX = VX XOR VY
       chip8->PC += 2;             // Move to next instruction
       break;
@@ -260,6 +261,7 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
       cpuFault(chip8, "Invalid 9XY0 opcode"); // cpuFault to be added later; a
                                               // low nibble check
     }
+    chip8->PC += chip8->V[x] != chip8->V[y] ? 4 : 2; // Skip if VX != VY
     break;
 
   case 0xA000:                  // ANNN : Set I to address NNN
@@ -272,8 +274,8 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
     chip8->PC = nnn + chip8->V[0];
     break;
 
-  case 0xC000: // CXXN: Set VX to random byte AND NN
-    const unsigned int range(unsigned int) RAND_MAX + 1u;
+  case 0xC000: { // CXXN: Set VX to random byte AND NN
+    const unsigned int range = (unsigned int)RAND_MAX + 1u;
     const unsigned int limit = range - range % 256u;
     unsigned int randomValue;
     do {
@@ -282,6 +284,7 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
     chip8->V[x] = (uint8_t)((randomValue % 256u) & nn);
     chip8->PC += 2;
     break;
+  }
 
   case 0xD000: { // DXYN : Displays N-byte sprite starting at memory address I
                  // at (VX, VY), set V0xF = collision
@@ -306,12 +309,12 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
       if (key >= CHIP8_NUM_KEYS) {
         cpuFault(chip8, "Invalid keypad index");
       }
-      chip8->PC += 2;
+      chip8->PC += chip8->keypad[key] ? 4 : 2; // Validates keypad index by reading the key's state from the keypad array.
+      // Above: Key pressed? Skip instruction. If not? Move to next instruction.
       break;
     }
 
-    case 0x00A1: { // EXA1 : Skip next instruction if key stored in VX is not
-                   // pressed
+    case 0x00A1: { // EXA1 : Skip next instruction if key stored in VX is not pressed 
       uint8_t key = chip8->V[x];
       if (key >= CHIP8_NUM_KEYS) {
         cpuFault(chip8, "Invalid keypad index");
@@ -385,15 +388,14 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
     case 0x0033: // FX33 : Store BCD representation of VX in memory locations I,
                  // I+1, I+2
       requireMemoryRange(chip8, chip8->I, 3);
-      chip8->memory[chip8->I] = chip8->V(x) / 100;           // Hundreds digit
+      chip8->memory[chip8->I] = chip8->V[x] / 100;           // Hundreds digit
       chip8->memory[chip8->I + 1] = (chip8->V[x] / 10) % 10; // Tens digit
       chip8->memory[chip8->I + 2] = chip8->V[x] % 10;        // Ones digit
       chip8->PC += 2; // Move to next instruction
       break;
 
-    case 0x0055: // FX55: Store registers V0 through VX in memory starting at
-                 // address I
-      requireMemoryRange(chip8, chip8->I, 0);
+    case 0x0055: // FX55: Store registers V0 through VX in memory starting at address I
+      requireMemoryRange(chip8, chip8->I, (size_t)x + 1); 
       for (int i = 0; i <= x; i++) {
         chip8->memory[chip8->I + i] = chip8->V[i];
       }
