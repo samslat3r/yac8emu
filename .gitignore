@@ -1,6 +1,7 @@
 # Prerequisites
 *.d
-
+roms/*
+logs/*
 # Object files
 *.o
 *.ko
