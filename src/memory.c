@@ -1,5 +1,6 @@
 #include "memory.h"
 #include "logger.h"
+#include "chip8.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +37,7 @@ int initializeMemory(chip8_t *chip8) {
 }
 
 int loadROM(chip8_t *chip8, const char *romPath) {
-  FILE *rom = fopen(romPath, rb);
+  FILE *rom = fopen(romPath, "rb");
   if (!rom) {
     fprintf(stderr, "Failed to open ROM: %s\n", romPath);
     return 1;
@@ -58,7 +59,7 @@ int loadROM(chip8_t *chip8, const char *romPath) {
   }
 
   // Can ROM fit in memory?
-  if ((unsigned long)romSize > sizeof(bugger)) {
+  if ((unsigned long)romSize > sizeof(buffer)) {
     fprintf(stderr, "ROM too large to fit in memory: %ld bytes \n", romSize);
     goto done;
   }
@@ -70,7 +71,7 @@ int loadROM(chip8_t *chip8, const char *romPath) {
   }
 
   // Read into a temporary buffer in case the read fails partway
-
+  size_t size = (size_t)romSize; 
   if (fread(buffer, 1, size, rom) != size || ferror(rom)) {
     fprintf(stderr, "Failed to read complete ROM: %s\n", romPath);
     goto done;
@@ -93,7 +94,7 @@ done:
   // Load ROM into memory (starting at 0x200)
 
   if (result == 0) {
-    memcpy(&chip->memory[CHIP8_START_ADDRESS], buffer, (size_t)romSize);
+    memcpy(&chip8->memory[CHIP8_START_ADDRESS], buffer, (size_t)romSize);
   }
   return result;
 }
