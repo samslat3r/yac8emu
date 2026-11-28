@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
 	const double cpuPeriod = 1.0 / 500.0;
 	const double timerPeriod = 1.0 / 60.0;
 	const Uint64 frequency = SDL_GetPerformanceFrequency();
-	Uint64 previous = DFL_GetPerformanceCounter();
+	Uint64 previous = SDL_GetPerformanceCounter();
 	double cpuElapsed = 0.0;
 	double timerElapsed = 0.0;
 
