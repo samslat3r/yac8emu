@@ -410,6 +410,7 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
       for (int i = 0; i <= x; i++) {
         chip8->memory[chip8->I + i] = chip8->V[i];
       }
+      chip8->I += x + 1; // Memory quirk: VIP leaves I past the last byte stord
       chip8->PC += 2;
       break;
 
@@ -419,6 +420,7 @@ void decodeAndExecute(chip8_t *chip8, uint16_t opcode) {
       for (int i = 0; i <= x; i++) {
         chip8->V[i] = chip8->memory[chip8->I + i];
       }
+      chip8->I += x + 1; // Memory quirk: VIP leaves I past the last byte stord
       chip8->PC += 2;
       break;
 
